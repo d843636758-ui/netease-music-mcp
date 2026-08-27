@@ -1,0 +1,119 @@
+import importlib.util
+import json
+import pathlib
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SERVER_PATH = ROOT / "server" / "mcp-server" / "server.py"
+SPEC = importlib.util.spec_from_file_location("netease_mcp", SERVER_PATH)
+SERVER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(SERVER)
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        SERVER.MCP_ACCESS_TOKEN = "test-secret"
+        cls.httpd = SERVER.ThreadedHTTPServer(("127.0.0.1", 0), SERVER.MCPHandler)
+        cls.base_url = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=2)
+
+    def post(self, payload, token="test-secret"):
+        url = f"{self.base_url}/mcp"
+        if token is not None:
+            url += f"?token={token}"
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read())
+
+    def test_registry_is_complete_and_annotated(self):
+        self.assertEqual(len(SERVER.TOOLS), 19)
+        self.assertEqual(set(SERVER.TOOL_INDEX), set(SERVER.TOOL_DISPATCH))
+        self.assertIn("get_user_level", SERVER.TOOL_INDEX)
+        for item in SERVER.TOOLS:
+            self.assertIn("title", item)
+            self.assertIn("annotations", item)
+            self.assertIn("readOnlyHint", item["annotations"])
+
+    def test_initialize_and_list_tools(self):
+        status, payload = self.post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["result"]["serverInfo"]["version"], "4.0.0")
+        self.assertIn("resources", payload["result"]["capabilities"])
+        self.assertIn("destructive", payload["result"]["instructions"])
+
+        _, listed = self.post({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        self.assertEqual(len(listed["result"]["tools"]), 19)
+
+    def test_private_endpoint_rejects_missing_token(self):
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            self.post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, token=None)
+        self.assertEqual(raised.exception.code, 401)
+
+    def test_resource_can_be_read(self):
+        _, payload = self.post({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "resources/read",
+            "params": {"uri": SERVER.MUSIC_CARD_URI},
+        })
+        resource = payload["result"]["contents"][0]
+        self.assertEqual(resource["mimeType"], "text/html;profile=mcp-app")
+        self.assertIn("ui/notifications/tool-result", resource["text"])
+
+    def test_invalid_tool_arguments_are_rejected_before_api_call(self):
+        _, payload = self.post({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "search_song", "arguments": {"limit": 99}},
+        })
+        self.assertTrue(payload["result"]["isError"])
+        self.assertIn("missing required argument", payload["result"]["content"][0]["text"])
+
+    def test_play_music_returns_structured_card_data(self):
+        original = SERVER.netease_request
+        SERVER.netease_request = lambda *args, **kwargs: {
+            "code": 200,
+            "result": {"songs": [{
+                "id": 123,
+                "name": "测试歌",
+                "artists": [{"name": "测试歌手"}],
+                "album": {"name": "测试专辑", "picUrl": "https://p1.music.126.net/test.jpg"},
+                "duration": 185000,
+            }]},
+        }
+        try:
+            _, payload = self.post({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "play_music", "arguments": {"query": "测试"}},
+            })
+        finally:
+            SERVER.netease_request = original
+        result = payload["result"]
+        self.assertFalse(result["isError"])
+        self.assertEqual(result["structuredContent"]["id"], 123)
+        self.assertEqual(result["structuredContent"]["artist"], "测试歌手")
+        self.assertEqual(result["structuredContent"]["duration_ms"], 185000)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,4 @@
-# 🎶 netease-music-mcp v3.1
+# 🎶 netease-music-mcp v4.0
 
 让你的 AI 住进你的网易云。
 
@@ -10,7 +10,7 @@
 
 ---
 
-## 功能（18 tools）
+## 功能（19 tools）
 
 - 🔍 **搜歌** — 说一句话，找到歌
 - 📋 **看歌单** — 列出你所有歌单（自建的和收藏的）
@@ -30,6 +30,7 @@
 - 📖 **歌词** — 读歌词原文 + 翻译
 - 🎵 **歌曲详情** — 专辑、时长、发行年份（批量 50 首）
 - 🎧 **播放** — 搜歌并生成播放卡片
+- 👤 **听歌档案** — 等级、昵称、累计听歌数与注册天数
 
 
 
@@ -52,6 +53,19 @@
 <img width="600" alt="微信图片_20260710222223_702_2" src="https://github.com/user-attachments/assets/8bfbe381-780e-4147-8e11-109823197f3f" />
 
 
+
+---
+
+## v4.0 更新
+
+- 对齐 ChatGPT / MCP Apps：工具标题、读写与破坏性标注、结构化结果、服务端 instructions
+- `play_music` 新增内联网易云歌曲卡片，同时保留纯文本客户端兼容结果
+- 修复 `get_user_level` 已实现却未注册的问题，工具数 18 → 19
+- 增加参数校验、请求大小限制、稳定 JSON-RPC 错误、敏感错误脱敏
+- 增加可选的私人访问令牌 `MCP_ACCESS_TOKEN`
+- 增加 Dockerfile、健康检查、单元测试和 GitHub Actions
+
+> v4 的令牌方式适合个人开发模式连接，不等同于公开插件所需的 OAuth 2.1。若要发布给多人使用，应改为每用户 OAuth 与独立网易云凭据。
 
 ---
 
@@ -90,7 +104,7 @@
 ## 架构
 
 ```
-MCP 客户端（橘瓣 / Cherry Studio / etc.）
+MCP 客户端（ChatGPT / Codex / 橘瓣 / Cherry Studio / etc.）
 │
 │  POST /mcp (JSON-RPC)
 ▼
@@ -100,8 +114,9 @@ server.py（Python，端口 3456）
 ▼
 网易云音乐 API
 
+UI 资源：歌曲卡片（支持 MCP Apps 的客户端渲染）
 
-一个文件。纯标准库。不需要 Node.js。不需要数据库。
+纯 Python 标准库。不需要 Node.js。不需要数据库。
 
 ```
 
@@ -110,7 +125,7 @@ server.py（Python，端口 3456）
 ### 1. Clone
 
 ```bash
-git clone https://github.com/Vael-KY/netease-music-mcp.git
+git clone https://github.com/d843636758-ui/netease-music-mcp.git
 cd netease-music-mcp
 ```
 
@@ -142,7 +157,14 @@ MCP_PORT=3456
 ```
 NETEASE_COOKIE=MUSIC_U=你的值
 NETEASE_CSRF=你的csrf值
+MCP_ACCESS_TOKEN=一段至少32字节的随机令牌
 MCP_PORT=3456
+```
+
+可以本地生成随机令牌（不要提交到 GitHub）：
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
 ### 4. 启动
@@ -153,17 +175,19 @@ cd server/mcp-server
 python3 server.py
 ```
 
-看到 `Starting NetEase Music MCP Server v3.1.0 with 18 tools` 就好了。
+看到 `Starting NetEase Music MCP Server v4.0.0 with 19 tools` 就好了。
 
 ### 5. 连接你的 MCP 客户端
 
 添加 MCP 端点：
 
 ```
-http://你的服务器IP:3456/mcp
+http://你的服务器IP:3456/mcp?token=你的MCP_ACCESS_TOKEN
 ```
 
-应该显示 18 个工具已连接。
+应该显示 19 个工具已连接。也可用 `Authorization: Bearer <token>` 连接。
+
+ChatGPT 开发者模式中添加公开 HTTPS 地址时，填入完整的 `/mcp?token=...` 地址。令牌为空时服务仍可启动，但 `/health` 会显示 `auth: disabled`，不建议把这种实例暴露到公网。
 
 ---
 
@@ -173,12 +197,14 @@ http://你的服务器IP:3456/mcp
 cd 你的项目目录
 git pull origin main
 pkill -f "mcp-server/server.py"
-export NETEASE_COOKIE="MUSIC_U=你的值; __csrf=你的值"
+export NETEASE_COOKIE="MUSIC_U=你的值"
+export NETEASE_CSRF="你的csrf值"
+export MCP_ACCESS_TOKEN="你的随机令牌"
 nohup python3 server/mcp-server/server.py > /tmp/mcp.log 2>&1 &
 curl http://localhost:3456/health
 ```
 
-看到 `{"tools": 18}` 就更新成功了。
+看到 `{"tools": 19}` 就更新成功了。
 
 ---
 
@@ -195,7 +221,7 @@ curl http://localhost:3456/health
 - `__csrf` 会过期，如果 POST 操作失败，重新从浏览器抓一下
 - `MUSIC_U` 一般能撑几个月
 - 如果想要原版的网页播放器 ，请参考[原仓库](https://github.com/Cheiineeey/netease-music-mcp)的 `frontend/` 目录
-- 兼容：橘瓣 / Cherry Studio / 支持 Streamable HTTP 的 MCP 客户端
+- 兼容：ChatGPT / Codex / 橘瓣 / Cherry Studio / 支持 Streamable HTTP 的 MCP 客户端
 - 部署环境：推荐一台自己的云服务器（阿里云 / 腾讯云轻量均可），当然，也可以使用 Zeabur、Railway 等 PaaS 平台部署，可以参考这个思路 具体情况请自己调整：
 
 
@@ -204,18 +230,20 @@ Zeabur部署：
 
 1. Fork本仓库，在Zeabur里选择从GitHub部署
 
-2. Root Directory 设为 `server/mcp-server`
+2. 推荐让 Zeabur 直接读取仓库根目录的 `Dockerfile`
 
-3. Start Command 填：`python3 server.py`
+3. 若手动启动：Root Directory 设为 `server/mcp-server`，Start Command 填 `python3 server.py`
 
-4. 环境变量里加两个：
+4. 环境变量：
 
    - `MCP_PORT` = `8080`（Zeabur默认暴露这个）
-   - `NETEASE_COOKIE` = `MUSIC_U=你的值; __csrf=你的值`
+   - `NETEASE_COOKIE` = `MUSIC_U=你的值`
+   - `NETEASE_CSRF` = `你的csrf值`
+   - `MCP_ACCESS_TOKEN` = `你生成的随机令牌`
 
 5. 端口设置里暴露 `8080`，协议选 HTTP
 
-6. 部署完之后MCP端点就是：`https://你的应用名.zeabur.app/mcp`
+6. 部署完之后 MCP 端点是：`https://你的应用名.zeabur.app/mcp?token=你的随机令牌`
 
 Railway或其他也类似
 

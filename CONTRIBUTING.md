@@ -12,18 +12,19 @@ Thank you for your interest in contributing! This project aims to stay lightweig
 
 ## Development Guidelines
 
-- **Single file architecture**: All server logic lives in `server.py`. Keep it that way.
+- **Small server architecture**: Protocol and tools live in `server.py`; MCP Apps UI resources live in `server/mcp-server/ui/`.
 - **Zero dependencies**: Only Python standard library. No pip packages.
 - **Keep it simple**: Each tool function should be self-contained and readable.
 - **Error handling**: All NetEase API calls should handle failures gracefully.
-- **Logging**: Use the `LOG` logger for important events and errors.
+- **Logging**: Use the `logger` logger for important events and errors. Never log credentials.
 
 ## Adding a New Tool
 
 1. Write the implementation function
 2. Add the tool definition to the `TOOLS` list
-3. Add the dispatch case in `handle_jsonrpc`
-4. Update CHANGELOG.md
+3. Add the function to `TOOL_DISPATCH`
+4. Add or update tests in `tests/`
+5. Update CHANGELOG.md
 
 ## Pull Request Process
 

@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.0.0] - 2026-08-27
+
+### Added
+- ChatGPT-compatible MCP Apps song card for `play_music`
+- Structured tool results, titles, safety annotations, and server instructions
+- Optional private endpoint token via `MCP_ACCESS_TOKEN`
+- Input validation, request-size limits, Docker health check, tests, and CI
+- Registered the previously unreachable `get_user_level` tool (19 tools total)
+
+### Changed
+- Search and playback results now return normalized structured song data
+- API failures no longer echo raw upstream exception details to clients
+
 ## [3.1.0] - 2026-08-26
 
 ### Added

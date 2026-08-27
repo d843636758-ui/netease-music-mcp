@@ -4,7 +4,8 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 3.x     | :white_check_mark: |
+| 4.x     | :white_check_mark: |
+| 3.x     | :x:                |
 | 2.x     | :x:                |
 | 1.x     | :x:                |
 
@@ -31,7 +32,9 @@ If you discover a security vulnerability, please report it responsibly:
 ### Network Security
 - By default, the server binds to `0.0.0.0` for container deployments
 - In production, use a reverse proxy with HTTPS
-- No authentication is required by default - deploy behind a firewall or add your own auth layer
+- Set `MCP_ACCESS_TOKEN` for every public deployment; use the bearer header when the client supports it
+- The query-token fallback is intended for private developer-mode connections, not public multi-user distribution
+- Public or multi-user plugins should implement MCP OAuth 2.1 and isolate each user's NetEase credentials
 
 ### Data Privacy
 - This server accesses your personal NetEase Cloud Music account
