@@ -104,6 +104,32 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(payload["result"]["isError"])
         self.assertIn("missing required argument", payload["result"]["content"][0]["text"])
 
+    def test_get_user_level_uses_web_detail_path(self):
+        calls = []
+        responses = iter([
+            {"code": 200, "account": {"id": 12345}},
+            {"code": 200, "level": 9, "listenSongs": 4321, "createDays": 1000,
+             "createTime": 1, "profile": {"nickname": "测试用户", "vipType": 0}},
+        ])
+        original = SERVER.netease_request
+
+        def fake_request(path, **kwargs):
+            calls.append((path, kwargs.get("method")))
+            return next(responses)
+
+        SERVER.netease_request = fake_request
+        try:
+            result = SERVER.get_user_level({})
+        finally:
+            SERVER.netease_request = original
+
+        self.assertEqual(calls, [
+            ("/api/w/nuser/account/get", "GET"),
+            ("/api/v1/user/detail/12345", "GET"),
+        ])
+        self.assertEqual(result["level"], 9)
+        self.assertEqual(result["nickname"], "测试用户")
+
     def test_play_music_returns_structured_card_data(self):
         original = SERVER.netease_request
         SERVER.netease_request = lambda *args, **kwargs: {
