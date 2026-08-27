@@ -22,10 +22,11 @@ import uuid
 from http.server import HTTPServer
 
 # --- Configuration ---
-NETEASE_COOKIE = os.environ.get("NETEASE_COOKIE", "")
+MUSIC_U = os.environ.get("MUSIC_U", "")
+NETEASE_COOKIE = os.environ.get("NETEASE_COOKIE", "") or (f"MUSIC_U={MUSIC_U}" if MUSIC_U else "")
 NETEASE_CSRF = os.environ.get("NETEASE_CSRF", "")
-MCP_ACCESS_TOKEN = os.environ.get("MCP_ACCESS_TOKEN", "")
-PORT = int(os.environ.get("MCP_PORT", "3456"))
+MCP_ACCESS_TOKEN = os.environ.get("MCP_ACCESS_TOKEN", "") or os.environ.get("PASSWORD", "")
+PORT = int(os.environ.get("MCP_PORT", os.environ.get("PORT", "3456")))
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 SESSION_ID = str(uuid.uuid4())
 VERSION = "4.0.0"

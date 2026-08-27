@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Optional private endpoint token via `MCP_ACCESS_TOKEN`
 - Input validation, request-size limits, Docker health check, tests, and CI
 - Registered the previously unreachable `get_user_level` tool (19 tools total)
+- Backwards-compatible `MUSIC_U`, `PASSWORD`, and `PORT` environment aliases for easier PaaS deployment
 
 ### Changed
 - Search and playback results now return normalized structured song data

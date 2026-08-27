@@ -1,6 +1,9 @@
 import importlib.util
 import json
+import os
 import pathlib
+import subprocess
+import sys
 import threading
 import unittest
 import urllib.error
@@ -50,6 +53,20 @@ class ServerTest(unittest.TestCase):
             self.assertIn("title", item)
             self.assertIn("annotations", item)
             self.assertIn("readOnlyHint", item["annotations"])
+
+    def test_paas_environment_aliases(self):
+        env = os.environ.copy()
+        for name in ("NETEASE_COOKIE", "MCP_ACCESS_TOKEN", "MCP_PORT"):
+            env.pop(name, None)
+        env.update({"MUSIC_U": "music-secret", "PASSWORD": "mcp-secret", "PORT": "4567"})
+        script = (
+            "import importlib.util,json;"
+            f"s=importlib.util.spec_from_file_location('alias_test',{str(SERVER_PATH)!r});"
+            "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);"
+            "print(json.dumps([m.NETEASE_COOKIE,m.MCP_ACCESS_TOKEN,m.PORT]))"
+        )
+        values = json.loads(subprocess.check_output([sys.executable, "-c", script], env=env, text=True))
+        self.assertEqual(values, ["MUSIC_U=music-secret", "mcp-secret", 4567])
 
     def test_initialize_and_list_tools(self):
         status, payload = self.post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
