@@ -410,8 +410,8 @@ def get_user_level(params):
     uid = uid_result.get('account', {}).get('id')
     if not uid:
         return {"error": "Cannot determine user ID"}
-    # Use /user/detail which returns level in profile (no weapi encryption needed)
-    result = netease_request(f'/api/user/detail?uid={uid}', method='GET')
+    # NetEase's web endpoint expects the UID as a path segment.
+    result = netease_request(f'/api/v1/user/detail/{uid}', method='GET')
     if not result or result.get('code') != 200:
         return {"error": "Failed to get user detail", "detail": result}
     profile = result.get('profile', {})
@@ -428,7 +428,6 @@ def get_user_level(params):
 STRING = {"type": "string"}
 INTEGER = {"type": "integer"}
 BOOLEAN = {"type": "boolean"}
-
 
 def schema(properties=None, required=None):
     value = {"type": "object", "properties": properties or {}, "additionalProperties": False}
