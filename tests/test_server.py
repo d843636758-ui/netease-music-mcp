@@ -195,6 +195,58 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(result["lyrics_at_position"]["current"]["text"], "这一句")
         self.assertTrue(result["position"]["estimated"])
 
+    def test_parse_lrc_accepts_netease_colon_centiseconds(self):
+        entries = SERVER._parse_lrc(
+            "[00:11.00]版权信息\n"
+            "[00:22:00]穿过孔雀河畔旧城骨架\n"
+            "[02:37:50]永不知倦 永不会退潮"
+        )
+
+        self.assertEqual(entries, [
+            {"time_ms": 11_000, "text": "版权信息"},
+            {"time_ms": 22_000, "text": "穿过孔雀河畔旧城骨架"},
+            {"time_ms": 157_500, "text": "永不知倦 永不会退潮"},
+        ])
+
+    def test_current_playback_positions_colon_timestamp_lyrics(self):
+        original_request = SERVER.netease_request
+        original_time = SERVER.time.time
+        now_ms = 1_800_000_000_000
+        responses = {
+            "/api/play-record/song/list?limit=1": {
+                "code": 200,
+                "data": {"list": [{
+                    "playTime": now_ms - 157_000,
+                    "data": {"id": 3399782205, "name": "一旅", "dt": 185_000},
+                }]},
+            },
+            "/api/song/lyric?id=3399782205&lv=1&tv=1": {
+                "code": 200,
+                "lrc": {"lyric": (
+                    "[00:11.00]【版权所有，未经许可，翻版必究】\n"
+                    "[02:32:00]你有曾被地母轻吻的心涛\n"
+                    "[02:37:00]永不知倦 永不会退潮\n"
+                    "[02:40:00]赤双脚去天地 只须这一秒"
+                )},
+            },
+        }
+        SERVER.netease_request = lambda path, **kwargs: responses[path]
+        SERVER.time.time = lambda: now_ms / 1000
+        try:
+            result = SERVER.get_current_playback({"include_lyrics": True})
+        finally:
+            SERVER.netease_request = original_request
+            SERVER.time.time = original_time
+
+        self.assertEqual(
+            result["lyrics_at_position"]["current"]["text"],
+            "永不知倦 永不会退潮",
+        )
+        self.assertEqual(
+            result["lyrics_at_position"]["next"]["text"],
+            "赤双脚去天地 只须这一秒",
+        )
+
     def test_current_playback_advances_from_first_observation_without_timestamp(self):
         original_request = SERVER.netease_request
         original_time = SERVER.time.time

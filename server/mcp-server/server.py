@@ -195,8 +195,21 @@ def _parse_lrc(raw_lyrics):
                 break
             stamp = line[cursor + 1:end]
             try:
-                minute, second = stamp.split(':', 1)
-                timestamps.append(int((int(minute) * 60 + float(second)) * 1000))
+                parts = stamp.split(':')
+                if len(parts) == 2:
+                    minute, second = parts
+                    milliseconds = int((int(minute) * 60 + float(second)) * 1000)
+                elif len(parts) == 3:
+                    # Some NetEase lyrics use [mm:ss:cc], where cc is
+                    # centiseconds, instead of the usual [mm:ss.cc].
+                    minute, second, centisecond = parts
+                    milliseconds = (
+                        (int(minute) * 60 + int(second)) * 1000
+                        + int(centisecond.ljust(2, '0')[:2]) * 10
+                    )
+                else:
+                    raise ValueError("unsupported LRC timestamp")
+                timestamps.append(milliseconds)
             except (ValueError, TypeError):
                 pass
             cursor = end + 1

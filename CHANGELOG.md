@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.1.1] - 2026-09-06
+
+### Fixed
+- Parse NetEase's `[mm:ss:cc]` lyric timestamps so current playback no longer
+  gets stuck on intro credit or copyright lines.
+
 All notable changes to this project will be documented in this file.
 
 ## [4.1.0] - 2026-09-06
