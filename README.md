@@ -1,4 +1,4 @@
-# 🎶 netease-music-mcp v4.0
+# 🎶 netease-music-mcp v4.1
 
 让你的 AI 住进你的网易云。
 
@@ -10,7 +10,7 @@
 
 ---
 
-## 功能（19 tools）
+## 功能（20 tools）
 
 - 🔍 **搜歌** — 说一句话，找到歌
 - 📋 **看歌单** — 列出你所有歌单（自建的和收藏的）
@@ -22,6 +22,7 @@
 - 📝 **改描述** — 更新歌单简介
 - 📊 **听歌排行** — 看你最近/历史循环最多的歌
 - ⏱️ **播放事件** — 精确到分钟的最近播放记录（带时间戳）
+- 🎼 **当前播放位置** — 用最新播放事件、歌曲时长与 LRC 时间轴估算手机端进度和当前歌词，并明确返回可信度
 - ❤️ **收藏** — 红心 / 取消红心
 - 💕 **红心列表** — 看你所有点过红心的歌
 - ✨ **每日推荐** — 今天 app 给你的 30 首推荐
@@ -55,6 +56,13 @@
 
 
 ---
+
+## v4.1 更新
+
+- 同步上游最新 MCP 协议版本与账号等级接口
+- 新增 `get_current_playback`，返回估算的 `1:05 / 3:20`、进度百分比、前后歌词和可信度
+- 网易云手机 App 没有对远端服务器开放精确播放指针，因此该工具会明确标注 `estimated: true`；不会把估算伪装成实时数据
+- 播放器与歌词窗口的呈现思路参考了 [Cheiineeey/netease-music-mcp](https://github.com/Cheiineeey/netease-music-mcp)
 
 ## v4.0 更新
 
@@ -175,7 +183,7 @@ cd server/mcp-server
 python3 server.py
 ```
 
-看到 `Starting NetEase Music MCP Server v4.0.0 with 19 tools` 就好了。
+看到 `Starting NetEase Music MCP Server v4.1.0 with 20 tools` 就好了。
 
 ### 5. 连接你的 MCP 客户端
 
@@ -185,7 +193,7 @@ python3 server.py
 http://你的服务器IP:3456/mcp?token=你的MCP_ACCESS_TOKEN
 ```
 
-应该显示 19 个工具已连接。也可用 `Authorization: Bearer <token>` 连接。
+应该显示 20 个工具已连接。也可用 `Authorization: Bearer <token>` 连接。
 
 ChatGPT 开发者模式中添加公开 HTTPS 地址时，填入完整的 `/mcp?token=...` 地址。令牌为空时服务仍可启动，但 `/health` 会显示 `auth: disabled`，不建议把这种实例暴露到公网。
 
@@ -204,7 +212,7 @@ nohup python3 server/mcp-server/server.py > /tmp/mcp.log 2>&1 &
 curl http://localhost:3456/health
 ```
 
-看到 `{"tools": 19}` 就更新成功了。
+看到 `{"tools": 20}` 就更新成功了。
 
 ---
 

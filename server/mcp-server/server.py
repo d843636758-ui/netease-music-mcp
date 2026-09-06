@@ -29,8 +29,8 @@ MCP_ACCESS_TOKEN = os.environ.get("MCP_ACCESS_TOKEN", "") or os.environ.get("PAS
 PORT = int(os.environ.get("MCP_PORT", os.environ.get("PORT", "3456")))
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 SESSION_ID = str(uuid.uuid4())
-VERSION = "4.0.0"
-PROTOCOL_VERSION = "2024-11-05"
+VERSION = "4.1.0"
+PROTOCOL_VERSION = "2025-03-26"
 MUSIC_CARD_URI = "ui://netease/music-card-v1.html"
 MAX_REQUEST_BYTES = 1024 * 1024
 UI_PATH = pathlib.Path(__file__).with_name("ui") / "music-card.html"
@@ -173,6 +173,108 @@ def get_recent_plays(params):
         time_str = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(play_time / 1000)) if play_time else '?'
         output.append(f"{i}. {song.get('name', '?')} - {artists} (ID:{song.get('id')}) [{time_str}]")
     return {"recent_plays": output}
+
+
+def _format_clock(milliseconds):
+    total = max(0, int(milliseconds or 0) // 1000)
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _parse_lrc(raw_lyrics):
+    """Parse common LRC timestamps into an ordered list of lyric lines."""
+    entries = []
+    for raw_line in (raw_lyrics or '').splitlines():
+        line = raw_line.strip()
+        cursor = 0
+        timestamps = []
+        while cursor < len(line) and line[cursor] == '[':
+            end = line.find(']', cursor)
+            if end < 0:
+                break
+            stamp = line[cursor + 1:end]
+            try:
+                minute, second = stamp.split(':', 1)
+                timestamps.append(int((int(minute) * 60 + float(second)) * 1000))
+            except (ValueError, TypeError):
+                pass
+            cursor = end + 1
+        text = line[cursor:].strip()
+        if text:
+            entries.extend({"time_ms": stamp, "text": text} for stamp in timestamps)
+    return sorted(entries, key=lambda item: item["time_ms"])
+
+
+def _lyric_window(entries, position_ms):
+    if not entries:
+        return {"current": None, "previous": None, "next": None}
+    current_index = -1
+    for index, entry in enumerate(entries):
+        if entry["time_ms"] > position_ms:
+            break
+        current_index = index
+    if current_index < 0:
+        return {"current": None, "previous": None, "next": entries[0]}
+    return {
+        "current": entries[current_index],
+        "previous": entries[current_index - 1] if current_index > 0 else None,
+        "next": entries[current_index + 1] if current_index + 1 < len(entries) else None,
+    }
+
+
+def get_current_playback(params):
+    """Estimate current playback and lyric position from the newest mobile play event."""
+    result = netease_request('/api/play-record/song/list?limit=1', method='GET')
+    if not result or result.get('code') != 200:
+        return {"error": "Failed to get current playback", "detail": result}
+    records = result.get('data', {}).get('list', [])
+    if not records:
+        return {"status": "unknown", "reason": "No recent play events were returned."}
+
+    record = records[0]
+    song = record.get('data', {})
+    summary = song_summary(song)
+    observed_at_ms = int(record.get('time') or 0)
+    now_ms = int(time.time() * 1000)
+    event_age_ms = max(0, now_ms - observed_at_ms) if observed_at_ms else 0
+    duration_ms = int(summary.get('duration_ms') or 0)
+    position_ms = min(event_age_ms, duration_ms) if duration_ms else event_age_ms
+    likely_playing = bool(observed_at_ms and duration_ms and event_age_ms <= duration_ms + 10000)
+
+    if event_age_ms <= 90000:
+        confidence = "medium"
+    elif likely_playing:
+        confidence = "low"
+    else:
+        confidence = "stale"
+
+    lyrics = {"current": None, "previous": None, "next": None}
+    if params.get('include_lyrics', True) and summary.get('id'):
+        lyric_result = netease_request(
+            f"/api/song/lyric?id={summary['id']}&lv=1&tv=1", method='GET'
+        )
+        if lyric_result and lyric_result.get('code') == 200:
+            lyrics = _lyric_window(
+                _parse_lrc(lyric_result.get('lrc', {}).get('lyric', '')),
+                position_ms,
+            )
+
+    return {
+        "status": "likely_playing" if likely_playing else "last_seen",
+        "song": summary,
+        "position": {
+            "estimated": True,
+            "position_ms": position_ms,
+            "duration_ms": duration_ms,
+            "display": f"{_format_clock(position_ms)} / {_format_clock(duration_ms)}" if duration_ms else _format_clock(position_ms),
+            "progress_percent": round(position_ms * 100 / duration_ms, 1) if duration_ms else None,
+            "confidence": confidence,
+        },
+        "lyrics_at_position": lyrics,
+        "observed_at_ms": observed_at_ms or None,
+        "event_age_ms": event_age_ms if observed_at_ms else None,
+        "source": "netease_recent_play_event_estimate",
+        "limitation": "The NetEase mobile app does not expose its live playhead. Position and lyric are estimated from the newest play event timestamp.",
+    }
 
 def daily_recommend(params):
     """Get daily personalized recommendations."""
@@ -410,8 +512,10 @@ def get_user_level(params):
     uid = uid_result.get('account', {}).get('id')
     if not uid:
         return {"error": "Cannot determine user ID"}
-    # NetEase's web endpoint expects the UID as a path segment.
-    result = netease_request(f'/api/v1/user/detail/{uid}', method='GET')
+    result = netease_request(f'/api/user/detail?uid={uid}', method='GET')
+    if not result or result.get('code') != 200:
+        # Compatibility fallback for older NetEase web endpoints.
+        result = netease_request(f'/api/v1/user/detail/{uid}', method='GET')
     if not result or result.get('code') != 200:
         return {"error": "Failed to get user detail", "detail": result}
     profile = result.get('profile', {})
@@ -468,6 +572,8 @@ TOOLS = [
          schema({"all_time": BOOLEAN, "limit": {**INTEGER, "minimum": 1, "maximum": 100}}), read_only=True),
     tool("get_recent_plays", "查看最近播放", "查看带时间戳的最近播放事件。",
          schema({"limit": {**INTEGER, "minimum": 1, "maximum": 300}}), read_only=True),
+    tool("get_current_playback", "查看当前播放位置", "根据最新播放事件估算手机网易云正在播放的歌曲、进度和当前歌词；返回估算标记与可信度。",
+         schema({"include_lyrics": BOOLEAN}), read_only=True),
     tool("daily_recommend", "查看每日推荐", "读取今天的网易云个性化歌曲推荐。", schema(), read_only=True),
     tool("list_my_playlists", "列出我的歌单", "列出当前账号创建和收藏的歌单及其 ID。", schema(), read_only=True),
     tool("get_playlist_songs", "查看歌单歌曲", "读取指定歌单中的歌曲。",
@@ -495,11 +601,33 @@ TOOLS = [
     tool("get_user_level", "查看账号听歌档案", "读取当前账号等级、累计听歌数、注册天数和昵称。", schema(), read_only=True),
 ]
 
+def get_user_level(params):
+    """Get user level, listen stats, and account age."""
+    uid_result = netease_request('/api/w/nuser/account/get', method='GET')
+    if not uid_result or uid_result.get('code') != 200:
+        return {"error": "Failed to get user info"}
+    uid = uid_result.get('account', {}).get('id')
+    if not uid:
+        return {"error": "Cannot determine user ID"}
+    result = netease_request(f'/api/user/detail?uid={uid}', method='GET')
+    if not result or result.get('code') != 200:
+        return {"error": "Failed to get user detail", "detail": result}
+    profile = result.get('profile', {})
+    return {
+        "level": result.get('level', profile.get('level')),
+        "listen_songs": result.get('listenSongs', profile.get('listenSongs')),
+        "create_days": result.get('createDays'),
+        "create_time": result.get('createTime'),
+        "nickname": profile.get('nickname'),
+        "vip_type": profile.get('vipType'),
+    }
+
 TOOL_DISPATCH = {
     "search_song": search_song,
     "play_music": play_music,
     "get_play_history": get_play_history,
     "get_recent_plays": get_recent_plays,
+    "get_current_playback": get_current_playback,
     "daily_recommend": daily_recommend,
     "list_my_playlists": list_my_playlists,
     "get_playlist_songs": get_playlist_songs,

@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.1.0] - 2026-09-06
+
+### Added
+- `get_current_playback`: estimates the current mobile playback position, progress percentage, and lyric line from the newest NetEase play event
+- Explicit confidence and limitation fields so an estimated mobile playhead is never presented as exact
+
+### Changed
+- MCP Streamable HTTP protocol version updated to `2025-03-26`
+- Account detail lookup follows upstream's current endpoint with a compatibility fallback
+- Synced the latest changes from `Vael-KY/netease-music-mcp`
+
+### Inspiration
+- The lyric-player and playback-state presentation were informed by the frontend work in `Cheiineeey/netease-music-mcp`; the native NetEase app still does not expose an exact live playhead to a remote server.
+
 ## [4.0.0] - 2026-08-27
 
 ### Added
@@ -24,7 +38,6 @@ All notable changes to this project will be documented in this file.
 - `get_artist_hot_songs` tool: Get an artist's top 20 most popular songs
 - `get_personal_fm` tool: Get personalized FM recommendations
 - `get_liked_songs` tool: Get full list of user's liked (red heart) song IDs
-- `get_user_level` tool: Get user level, listening days, and total play count
 - Independent `NETEASE_CSRF` environment variable support (fallback to cookie extraction)
 
 ### Changed
@@ -49,6 +62,9 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - License changed from CC BY-NC-SA 4.0 to MIT
 - Version bump to 3.0.0
+
+### Acknowledgment
+- Tool coverage planning for v3.0/v3.1 was inspired in part by community implementations, including [@Rainlxyl/netease-music-mcp-safe](https://github.com/Rainlxyl/netease-music-mcp-safe).
 
 ## [2.0.0] - 2026-07-10
 

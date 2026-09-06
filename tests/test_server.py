@@ -46,7 +46,7 @@ class ServerTest(unittest.TestCase):
             return response.status, json.loads(response.read())
 
     def test_registry_is_complete_and_annotated(self):
-        self.assertEqual(len(SERVER.TOOLS), 19)
+        self.assertEqual(len(SERVER.TOOLS), 20)
         self.assertEqual(set(SERVER.TOOL_INDEX), set(SERVER.TOOL_DISPATCH))
         self.assertIn("get_user_level", SERVER.TOOL_INDEX)
         for item in SERVER.TOOLS:
@@ -71,12 +71,13 @@ class ServerTest(unittest.TestCase):
     def test_initialize_and_list_tools(self):
         status, payload = self.post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         self.assertEqual(status, 200)
-        self.assertEqual(payload["result"]["serverInfo"]["version"], "4.0.0")
+        self.assertEqual(payload["result"]["serverInfo"]["version"], "4.1.0")
+        self.assertEqual(payload["result"]["protocolVersion"], "2025-03-26")
         self.assertIn("resources", payload["result"]["capabilities"])
         self.assertIn("destructive", payload["result"]["instructions"])
 
         _, listed = self.post({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        self.assertEqual(len(listed["result"]["tools"]), 19)
+        self.assertEqual(len(listed["result"]["tools"]), 20)
 
     def test_private_endpoint_rejects_missing_token(self):
         with self.assertRaises(urllib.error.HTTPError) as raised:
@@ -125,7 +126,7 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual(calls, [
             ("/api/w/nuser/account/get", "GET"),
-            ("/api/v1/user/detail/12345", "GET"),
+            ("/api/user/detail?uid=12345", "GET"),
         ])
         self.assertEqual(result["level"], 9)
         self.assertEqual(result["nickname"], "测试用户")
@@ -156,6 +157,43 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(result["structuredContent"]["id"], 123)
         self.assertEqual(result["structuredContent"]["artist"], "测试歌手")
         self.assertEqual(result["structuredContent"]["duration_ms"], 185000)
+
+    def test_current_playback_estimates_progress_and_lyric(self):
+        original_request = SERVER.netease_request
+        original_time = SERVER.time.time
+        now_ms = 1_800_000_000_000
+        responses = {
+            "/api/play-record/song/list?limit=1": {
+                "code": 200,
+                "data": {"list": [{
+                    "time": now_ms - 65_000,
+                    "data": {
+                        "id": 321,
+                        "name": "测试播放",
+                        "ar": [{"name": "测试歌手"}],
+                        "al": {"name": "测试专辑"},
+                        "dt": 200_000,
+                    },
+                }]},
+            },
+            "/api/song/lyric?id=321&lv=1&tv=1": {
+                "code": 200,
+                "lrc": {"lyric": "[00:30.00]上一句\n[01:00.00]这一句\n[01:10.00]下一句"},
+            },
+        }
+        SERVER.netease_request = lambda path, **kwargs: responses[path]
+        SERVER.time.time = lambda: now_ms / 1000
+        try:
+            result = SERVER.get_current_playback({"include_lyrics": True})
+        finally:
+            SERVER.netease_request = original_request
+            SERVER.time.time = original_time
+
+        self.assertEqual(result["status"], "likely_playing")
+        self.assertEqual(result["position"]["display"], "1:05 / 3:20")
+        self.assertEqual(result["position"]["progress_percent"], 32.5)
+        self.assertEqual(result["lyrics_at_position"]["current"]["text"], "这一句")
+        self.assertTrue(result["position"]["estimated"])
 
 
 if __name__ == "__main__":
