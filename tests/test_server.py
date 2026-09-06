@@ -195,6 +195,35 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(result["lyrics_at_position"]["current"]["text"], "这一句")
         self.assertTrue(result["position"]["estimated"])
 
+    def test_current_playback_advances_from_first_observation_without_timestamp(self):
+        original_request = SERVER.netease_request
+        original_time = SERVER.time.time
+        song_response = {
+            "code": 200,
+            "data": {"list": [{"data": {
+                "id": 654,
+                "name": "无时间戳",
+                "ar": [{"name": "测试歌手"}],
+                "al": {"name": "测试专辑"},
+                "dt": 180_000,
+            }}]},
+        }
+        SERVER.netease_request = lambda path, **kwargs: song_response
+        SERVER.PLAYBACK_STATE.update({"song_id": None, "first_seen_ms": None, "last_seen_ms": None})
+        clock = iter([1_800_000_000.0, 1_800_000_012.0])
+        SERVER.time.time = lambda: next(clock)
+        try:
+            first = SERVER.get_current_playback({"include_lyrics": False})
+            second = SERVER.get_current_playback({"include_lyrics": False})
+        finally:
+            SERVER.netease_request = original_request
+            SERVER.time.time = original_time
+
+        self.assertEqual(first["position"]["position_ms"], 0)
+        self.assertEqual(second["position"]["position_ms"], 12_000)
+        self.assertEqual(second["timestamp_source"], "server_first_seen")
+        self.assertEqual(second["position"]["confidence"], "low")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 - `get_current_playback`: estimates the current mobile playback position, progress percentage, and lyric line from the newest NetEase play event
 - Explicit confidence and limitation fields so an estimated mobile playhead is never presented as exact
+- Fallback observation clock for NetEase responses that omit every playback-event timestamp; repeated checks now advance instead of remaining at `0:00`
 
 ### Changed
 - MCP Streamable HTTP protocol version updated to `2025-03-26`

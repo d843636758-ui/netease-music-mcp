@@ -34,6 +34,8 @@ PROTOCOL_VERSION = "2025-03-26"
 MUSIC_CARD_URI = "ui://netease/music-card-v1.html"
 MAX_REQUEST_BYTES = 1024 * 1024
 UI_PATH = pathlib.Path(__file__).with_name("ui") / "music-card.html"
+PLAYBACK_STATE_LOCK = threading.Lock()
+PLAYBACK_STATE = {"song_id": None, "first_seen_ms": None, "last_seen_ms": None}
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO),
                     format='%(asctime)s [%(levelname)s] %(message)s')
@@ -221,6 +223,48 @@ def _lyric_window(entries, position_ms):
     }
 
 
+def _event_timestamp_ms(record):
+    """Read timestamp variants seen across NetEase mobile/web responses."""
+    candidates = (
+        "time", "playTime", "play_time", "eventTime", "event_time",
+        "timestamp", "createTime", "updateTime",
+    )
+    containers = [record]
+    for key in ("resourceExtInfo", "extInfo", "playInfo", "meta"):
+        value = record.get(key) if isinstance(record, dict) else None
+        if isinstance(value, dict):
+            containers.append(value)
+    for container in containers:
+        for key in candidates:
+            value = container.get(key)
+            try:
+                numeric = int(value)
+            except (TypeError, ValueError):
+                continue
+            if numeric <= 0:
+                continue
+            # Normalize Unix seconds to milliseconds; reject implausible dates.
+            if numeric < 10_000_000_000:
+                numeric *= 1000
+            if 1_500_000_000_000 <= numeric <= int(time.time() * 1000) + 86_400_000:
+                return numeric, key
+    return None, None
+
+
+def _observation_timestamp_ms(song_id, now_ms):
+    """Advance a low-confidence playhead when NetEase omits event timestamps."""
+    with PLAYBACK_STATE_LOCK:
+        if PLAYBACK_STATE["song_id"] != song_id:
+            PLAYBACK_STATE.update({
+                "song_id": song_id,
+                "first_seen_ms": now_ms,
+                "last_seen_ms": now_ms,
+            })
+        else:
+            PLAYBACK_STATE["last_seen_ms"] = now_ms
+        return PLAYBACK_STATE["first_seen_ms"]
+
+
 def get_current_playback(params):
     """Estimate current playback and lyric position from the newest mobile play event."""
     result = netease_request('/api/play-record/song/list?limit=1', method='GET')
@@ -233,14 +277,19 @@ def get_current_playback(params):
     record = records[0]
     song = record.get('data', {})
     summary = song_summary(song)
-    observed_at_ms = int(record.get('time') or 0)
     now_ms = int(time.time() * 1000)
+    observed_at_ms, timestamp_source = _event_timestamp_ms(record)
+    if not observed_at_ms:
+        observed_at_ms = _observation_timestamp_ms(summary.get('id'), now_ms)
+        timestamp_source = "server_first_seen"
     event_age_ms = max(0, now_ms - observed_at_ms) if observed_at_ms else 0
     duration_ms = int(summary.get('duration_ms') or 0)
     position_ms = min(event_age_ms, duration_ms) if duration_ms else event_age_ms
     likely_playing = bool(observed_at_ms and duration_ms and event_age_ms <= duration_ms + 10000)
 
-    if event_age_ms <= 90000:
+    if timestamp_source == "server_first_seen":
+        confidence = "low"
+    elif event_age_ms <= 90000:
         confidence = "medium"
     elif likely_playing:
         confidence = "low"
@@ -272,8 +321,9 @@ def get_current_playback(params):
         "lyrics_at_position": lyrics,
         "observed_at_ms": observed_at_ms or None,
         "event_age_ms": event_age_ms if observed_at_ms else None,
-        "source": "netease_recent_play_event_estimate",
-        "limitation": "The NetEase mobile app does not expose its live playhead. Position and lyric are estimated from the newest play event timestamp.",
+        "timestamp_source": timestamp_source,
+        "source": "netease_recent_play_event_estimate" if timestamp_source != "server_first_seen" else "server_observation_estimate",
+        "limitation": "The NetEase mobile app does not expose its live playhead. When its event timestamp is absent, progress starts when this server first observes the song and remains a low-confidence estimate.",
     }
 
 def daily_recommend(params):
