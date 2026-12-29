@@ -160,6 +160,20 @@ def get_play_history(params):
         output.append(f"{i}. {song.get('name', '?')} - {artists} (plays: {score}, ID:{song.get('id')})")
     return {"history": output}
 
+def _play_event_diagnostic():
+    """Diagnose empty play events without exposing cookies or account identifiers."""
+    account = netease_request('/api/w/nuser/account/get', method='GET')
+    if not isinstance(account, dict) or account.get('code') != 200 or not (account.get('account') or {}).get('id'):
+        return {
+            "account_status": "unverified",
+            "hint": "The NetEase session may have expired, or its account endpoint changed. Refresh NETEASE_COOKIE on the server and check upstream logs.",
+        }
+    return {
+        "account_status": "verified",
+        "hint": "The account is readable, but NetEase returned no recent play events. This API does not expose the iOS player's live state.",
+    }
+
+
 def get_recent_plays(params):
     """Get actual recent play events with timestamps."""
     limit = min(int(params.get('limit', 100)), 300)
@@ -174,6 +188,8 @@ def get_recent_plays(params):
         play_time = r.get('time', 0)
         time_str = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(play_time / 1000)) if play_time else '?'
         output.append(f"{i}. {song.get('name', '?')} - {artists} (ID:{song.get('id')}) [{time_str}]")
+    if not output:
+        return {"recent_plays": [], **_play_event_diagnostic()}
     return {"recent_plays": output}
 
 
@@ -285,7 +301,12 @@ def get_current_playback(params):
         return {"error": "Failed to get current playback", "detail": result}
     records = result.get('data', {}).get('list', [])
     if not records:
-        return {"status": "unknown", "reason": "No recent play events were returned."}
+        diagnostic = _play_event_diagnostic()
+        return {
+            "status": "unavailable" if diagnostic["account_status"] != "verified" else "unknown",
+            "reason": "No recent play events were returned.",
+            **diagnostic,
+        }
 
     record = records[0]
     song = record.get('data', {})
